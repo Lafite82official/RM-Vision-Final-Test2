@@ -1,0 +1,17 @@
+# 装甲板检测节点参数
+#
+# 约定：本文件顶层 key 就是节点名 "ft_detector"，
+# launch 里用 <rosparam command="load" file="..."/> 加载到根命名空间，
+# 节点私有参数于是落在 /ft_detector/...，与 pnh_.param(...) 对应。
+ft_detector:
+  # 输入：image_transport 的 base topic；compressed 插件会订阅 <image_topic>/compressed
+  image_topic: /hk_camera/image_raw
+  camera_info_topic: /hk_camera/camera_info
+
+  # 调试图输出
+  debug_image_topic: /ft/debug/image
+  debug_publish_rate: 15.0   # Hz（按图像时间戳限频；0 表示每帧都发）
+  draw_camera_info: true
+
+  # 图像队列：积压旧帧没有意义，保持很小
+  queue_size: 2

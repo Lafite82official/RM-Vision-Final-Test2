@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<launch>
+  <!-- 回放 bag 时必须用仿真时间；rosbag play 要加 clock 参数 -->
+  <arg name="use_sim_time" default="true"/>
+  <arg name="config" default="$(find ft_bringup)/config/detector.yaml"/>
+  <param name="/use_sim_time" value="$(arg use_sim_time)"/>
+
+  <!-- 加载 YAML 到根命名空间：顶层 ft_detector 对应节点私有命名空间 -->
+  <rosparam command="load" file="$(arg config)"/>
+
+  <node pkg="ft_detector" type="ft_detector_node" name="ft_detector" output="screen"/>
+</launch>

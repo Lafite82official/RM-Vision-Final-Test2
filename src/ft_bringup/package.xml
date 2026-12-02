@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>ft_bringup</name>
+  <version>0.1.0</version>
+  <description>装甲板自瞄系统的 launch、YAML 参数和 RViz 配置。</description>
+
+  <maintainer email="dd459laffey@outlook.com">Zhiyuan Zhang</maintainer>
+  <license>BSD</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <exec_depend>ft_detector</exec_depend>
+  <exec_depend>ft_tracker</exec_depend>
+  <exec_depend>rviz</exec_depend>
+</package>

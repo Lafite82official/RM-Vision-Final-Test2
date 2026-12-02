@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>ft_detector</name>
+  <version>0.1.0</version>
+  <description>装甲板检测节点：图像接入、传统视觉识别、PnP 位姿解算与可视化。</description>
+
+  <maintainer email="dd459laffey@outlook.com">Zhiyuan Zhang</maintainer>
+  <license>BSD</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>roscpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>image_transport</depend>
+  <depend>cv_bridge</depend>
+  <build_depend>libopencv-dev</build_depend>
+  <exec_depend>libopencv-dev</exec_depend>
+  <exec_depend>compressed_image_transport</exec_depend>
+</package>
