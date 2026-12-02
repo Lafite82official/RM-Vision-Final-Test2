@@ -1,0 +1,21 @@
+# catkin 编译产物
+build/
+devel/
+install/
+logs/
+
+# 日志和 bag
+*.log
+*.bag
+
+# Python / 编辑器缓存
+__pycache__/
+*.pyc
+.vscode/
+.DS_Store
+
+# 提交压缩包
+*.zip
+*:Zone.Identifier
+
+Thumbs.db
