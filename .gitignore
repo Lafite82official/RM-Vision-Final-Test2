@@ -19,3 +19,12 @@ __pycache__/
 *:Zone.Identifier
 
 Thumbs.db
+
+# 本地参考资料（bag、PDF、模型等，体积大且不入库）
+/lib&docs/
+/.tools/
+/.ros/
+
+# 演示视频不放进仓库
+*.mp4
+*.avi
