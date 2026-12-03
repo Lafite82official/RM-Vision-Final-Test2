@@ -12,4 +12,5 @@
   <exec_depend>ft_detector</exec_depend>
   <exec_depend>ft_tracker</exec_depend>
   <exec_depend>rviz</exec_depend>
+  <exec_depend>rosbag</exec_depend>
 </package>

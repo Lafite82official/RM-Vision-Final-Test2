@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<launch>
+  <!-- 一条命令启动：检测 + 跟踪 + RViz。
+       bag 建议单独用 rosbag play 加 clock 参数启动；如果路径简单，也可以
+       play_bag:=true bag:=/path/to/xxx.bag 让 launch 顺便播放。 -->
+  <arg name="use_sim_time" default="true"/>
+  <arg name="rviz" default="true"/>
+  <arg name="rviz_config" default="$(find ft_bringup)/rviz/demo.rviz"/>
+  <arg name="play_bag" default="false"/>
+  <arg name="bag" default=""/>
+  <param name="/use_sim_time" value="$(arg use_sim_time)"/>
+
+  <rosparam command="load" file="$(find ft_bringup)/config/detector.yaml"/>
+  <rosparam command="load" file="$(find ft_bringup)/config/tracker.yaml"/>
+
+  <node pkg="ft_detector" type="ft_detector_node" name="ft_detector" output="screen"/>
+  <node pkg="ft_tracker" type="ft_tracker_node" name="ft_tracker" output="screen"/>
+  <node pkg="rviz" type="rviz" name="rviz" if="$(arg rviz)"
+        args="-d $(arg rviz_config)"/>
+
+  <node pkg="rosbag" type="play" name="bag_player" if="$(arg play_bag)"
+        args="--clock -l --quiet $(arg bag)" output="screen"/>
+</launch>
