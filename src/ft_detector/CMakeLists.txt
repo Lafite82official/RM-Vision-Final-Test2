@@ -8,6 +8,10 @@ find_package(catkin REQUIRED COMPONENTS
   image_transport
   cv_bridge
   dynamic_reconfigure
+  geometry_msgs
+  tf2
+  tf2_ros
+  ft_detection
 )
 find_package(OpenCV REQUIRED)
 
@@ -17,6 +21,7 @@ generate_dynamic_reconfigure_options(
 
 catkin_package(
   CATKIN_DEPENDS roscpp sensor_msgs std_msgs image_transport cv_bridge dynamic_reconfigure
+                 geometry_msgs tf2 tf2_ros ft_detection
 )
 
 include_directories(
@@ -28,6 +33,7 @@ include_directories(
 add_executable(ft_detector_node
   src/detector_node.cpp
   src/armor_detector.cpp
+  src/pnp_solver.cpp
 )
 add_dependencies(ft_detector_node
   ${${PROJECT_NAME}_EXPORTED_TARGETS}

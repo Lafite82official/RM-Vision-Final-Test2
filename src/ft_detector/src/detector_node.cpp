@@ -2,15 +2,19 @@
 //
 // 数据流：
 //   compressed image -> image_transport 解压 -> cv_bridge -> cv::Mat
-//   -> ArmorDetector（HSV/轮廓/配对） -> 候选装甲板
-//   -> 画到 /ft/debug/image（限频） -> rqt_image_view
+//   -> ArmorDetector（HSV/轮廓/配对） -> 2D 候选板
+//   -> PnPSolver（solvePnP） -> 相机系下的 tvec / rvec / 四元数
+//   -> /ft/detection + TF(camera -> armor_<id>) + /ft/debug/image（坐标轴）
 //
-// Phase 2 只做 2D 识别；Phase 3 才会把候选板送进 solvePnP 并发布 /ft/detection。
+// 坐标约定：相机光学系 x 右、y 下、z 前；装甲板系 x 右、y 下、z 垂直板面向外。
 
 #include <ros/ros.h>
 
 #include <sensor_msgs/Image.h>
 #include <sensor_msgs/CameraInfo.h>
+#include <geometry_msgs/TransformStamped.h>
+#include <tf2_ros/transform_broadcaster.h>
+#include <ft_detection/DetectionFrame.h>
 
 #include <image_transport/image_transport.h>
 #include <image_transport/transport_hints.h>
@@ -20,9 +24,11 @@
 #include <ft_detector/ArmorDetectorConfig.h>
 
 #include "ft_detector/armor_detector.h"
+#include "ft_detector/pnp_solver.h"
 
 #include <opencv2/opencv.hpp>
 
+#include <algorithm>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
@@ -37,14 +43,28 @@ class DetectorNode {
     // ---- 非动态参数：话题、队列、调试图频率 ----
     pnh_.param<std::string>("image_topic", image_topic_, "/hk_camera/image_raw");
     pnh_.param<std::string>("camera_info_topic", camera_info_topic_, "/hk_camera/camera_info");
+    pnh_.param<std::string>("detection_topic", detection_topic_, "/ft/detection");
     pnh_.param<std::string>("debug_image_topic", debug_image_topic_, "/ft/debug/image");
     pnh_.param<int>("queue_size", queue_size_, 2);
     pnh_.param<double>("debug_publish_rate", debug_publish_rate_, 15.0);
     pnh_.param<bool>("draw_camera_info", draw_camera_info_, true);
     if (queue_size_ < 1) queue_size_ = 1;
 
+    // ---- PnP 尺寸和 TF 参数（YAML 可调） ----
+    pnh_.param<double>("pnp/large_width_mm", pnp_params_.large_width_mm, 235.0);
+    pnh_.param<double>("pnp/small_width_mm", pnp_params_.small_width_mm, 120.0);
+    pnh_.param<double>("pnp/large_bar_length_mm", pnp_params_.large_bar_length_mm, 55.0);
+    pnh_.param<double>("pnp/small_bar_length_mm", pnp_params_.small_bar_length_mm, 55.0);
+    pnh_.param<double>("pnp/axis_length_m", pnp_params_.axis_length_m, 0.03);
+    pnh_.param<double>("pnp/max_reprojection_error_px",
+                       pnp_params_.max_reprojection_error_px, 8.0);
+    pnh_.param<double>("pnp/min_distance_m", pnp_params_.min_distance_m, 0.2);
+    pnh_.param<double>("pnp/max_distance_m", pnp_params_.max_distance_m, 50.0);
+    pnh_.param<bool>("pnp/publish_tf", publish_tf_, true);
+    pnh_.param<std::string>("pnp/tf_child_prefix", tf_child_prefix_, "armor_");
+    pnp_.setParams(pnp_params_);
+
     // ---- 动态参数：HSV、灯条筛选、配对阈值 ----
-    // setCallback 会立刻用参数服务器上的值调用一次，所以 YAML 会覆盖 cfg 默认值。
     dyn_server_.setCallback(
         [this](ft_detector::ArmorDetectorConfig& config, uint32_t level) {
           reconfigureCallback(config, level);
@@ -58,12 +78,18 @@ class DetectorNode {
     image_sub_ = it_.subscribe(image_topic_, queue_size_,
                                &DetectorNode::imageCallback, this, hints);
 
+    detection_pub_ = nh_.advertise<ft_detection::DetectionFrame>(detection_topic_, 1);
     debug_pub_ = nh_.advertise<sensor_msgs::Image>(debug_image_topic_, 1);
 
     ROS_INFO_STREAM("ft_detector image input : " << image_topic_ << " (compressed transport)");
-    ROS_INFO_STREAM("ft_detector camera_info  : " << camera_info_topic_);
-    ROS_INFO_STREAM("ft_detector debug image  : " << debug_image_topic_);
-    ROS_INFO_STREAM("ft_detector queue_size   : " << queue_size_);
+    ROS_INFO_STREAM("ft_detector camera_info : " << camera_info_topic_);
+    ROS_INFO_STREAM("ft_detector detection   : " << detection_topic_);
+    ROS_INFO_STREAM("ft_detector debug image : " << debug_image_topic_);
+    ROS_INFO_STREAM("ft_detector pnp sizes   : large " << pnp_params_.large_width_mm << "x"
+                                                       << pnp_params_.large_bar_length_mm
+                                                       << " mm, small "
+                                                       << pnp_params_.small_width_mm << "x"
+                                                       << pnp_params_.small_bar_length_mm << " mm");
   }
 
  private:
@@ -132,6 +158,20 @@ class DetectorNode {
     }
   }
 
+  static void cameraInfoToMats(const sensor_msgs::CameraInfo& info, cv::Mat* K, cv::Mat* D) {
+    *K = cv::Mat::eye(3, 3, CV_64F);
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) {
+        K->at<double>(r, c) = info.K[r * 3 + c];
+      }
+    }
+    const int n = std::max<int>(1, static_cast<int>(info.D.size()));
+    *D = cv::Mat::zeros(1, n, CV_64F);
+    for (int i = 0; i < static_cast<int>(info.D.size()); ++i) {
+      D->at<double>(0, i) = info.D[i];
+    }
+  }
+
   void imageCallback(const sensor_msgs::ImageConstPtr& msg) {
     cv_bridge::CvImageConstPtr cv_ptr;
     try {
@@ -143,17 +183,89 @@ class DetectorNode {
     }
 
     ++frame_count_;
-
-    // 检测每帧都跑；调试图才限频。
     const std::vector<ArmorCandidate> candidates = detector_.detect(cv_ptr->image);
 
-    ROS_INFO_STREAM_THROTTLE(2.0, "frame " << frame_count_ << " detections="
-                                           << candidates.size());
+    // 每帧都发布 DetectionFrame（即使 detections 为空），这样 tracker 能用
+    // header.stamp 计算 dt，不会因为没有目标就“断流”。
+    sensor_msgs::CameraInfo info;
+    bool has_info = false;
+    {
+      std::lock_guard<std::mutex> lock(camera_info_mutex_);
+      info = camera_info_;
+      has_info = has_camera_info_;
+    }
+
+    const std::string camera_frame =
+        has_info && !info.header.frame_id.empty() ? info.header.frame_id : msg->header.frame_id;
+
+    ft_detection::DetectionFrame detection_frame;
+    detection_frame.header.stamp = msg->header.stamp;
+    detection_frame.header.frame_id = camera_frame;
+
+    std::vector<ArmorPose> poses(candidates.size());
+    std::vector<bool> pose_ok(candidates.size(), false);
+
+    if (has_info) {
+      cv::Mat K, D;
+      cameraInfoToMats(info, &K, &D);
+      pnp_.setCamera(K, D);
+
+      uint32_t published_id = 0;
+      for (size_t i = 0; i < candidates.size(); ++i) {
+        ArmorPose pose;
+        if (!pnp_.solve(candidates[i], &pose)) continue;
+
+        poses[i] = pose;
+        pose_ok[i] = true;
+
+        ft_detection::Detection detection;
+        detection.id = published_id;
+        detection.is_red = candidates[i].is_red;
+        detection.is_large_armor = candidates[i].is_large;
+        detection.pose.position.x = pose.tvec[0];
+        detection.pose.position.y = pose.tvec[1];
+        detection.pose.position.z = pose.tvec[2];
+        detection.pose.orientation.x = pose.quaternion[0];
+        detection.pose.orientation.y = pose.quaternion[1];
+        detection.pose.orientation.z = pose.quaternion[2];
+        detection.pose.orientation.w = pose.quaternion[3];
+        for (int k = 0; k < 4; ++k) {
+          detection.corners[k].x = candidates[i].corners[k].x;
+          detection.corners[k].y = candidates[i].corners[k].y;
+          detection.corners[k].z = 0.f;
+        }
+        detection.confidence = 1.0f;  // 传统几何方法没有概率输出，占位为 1
+        detection_frame.detections.push_back(detection);
+
+        // 发布 TF：父坐标系是相机 frame，子坐标系 armor_<id>。
+        if (publish_tf_ && !camera_frame.empty()) {
+          geometry_msgs::TransformStamped transform;
+          transform.header = detection_frame.header;
+          transform.child_frame_id = tf_child_prefix_ + std::to_string(detection.id);
+          transform.transform.translation.x = pose.tvec[0];
+          transform.transform.translation.y = pose.tvec[1];
+          transform.transform.translation.z = pose.tvec[2];
+          transform.transform.rotation.x = pose.quaternion[0];
+          transform.transform.rotation.y = pose.quaternion[1];
+          transform.transform.rotation.z = pose.quaternion[2];
+          transform.transform.rotation.w = pose.quaternion[3];
+          tf_broadcaster_.sendTransform(transform);
+        }
+
+        ++published_id;
+      }
+    }
+
+    detection_pub_.publish(detection_frame);
+
+    ROS_INFO_STREAM_THROTTLE(2.0, "frame " << frame_count_ << " candidates="
+                                           << candidates.size() << " poses="
+                                           << detection_frame.detections.size());
 
     if (!shouldPublishDebug(msg->header.stamp)) return;
 
     cv::Mat debug = cv_ptr->image.clone();  // 要画图，必须拿一份可写的深拷贝
-    drawOverlay(debug, msg->header, candidates);
+    drawOverlay(debug, msg->header, candidates, poses, pose_ok);
     publishDebug(debug, msg->header);
   }
 
@@ -183,7 +295,8 @@ class DetectorNode {
   }
 
   void drawOverlay(cv::Mat& image, const std_msgs::Header& header,
-                   const std::vector<ArmorCandidate>& candidates) {
+                   const std::vector<ArmorCandidate>& candidates,
+                   const std::vector<ArmorPose>& poses, const std::vector<bool>& pose_ok) {
     // 每块板用不同颜色：红板红框，蓝板蓝框。
     for (size_t i = 0; i < candidates.size(); ++i) {
       const ArmorCandidate& armor = candidates[i];
@@ -205,30 +318,53 @@ class DetectorNode {
         cv::line(image, corners[k], corners[(k + 1) % 4], color, 2, cv::LINE_AA);
       }
 
-      // 3) 顶点编号：固定 TL->TR->BR->BL，后续 PnP 会复用这个顺序
+      // 3) 顶点编号：固定 TL->TR->BR->BL，PnP 物体点顺序与之一一对应
       for (int k = 0; k < 4; ++k) {
         cv::circle(image, corners[k], 3, cv::Scalar(0, 255, 255), -1, cv::LINE_AA);
         putText(image, std::to_string(k), corners[k] + cv::Point(4, -4), 0.5,
                 cv::Scalar(0, 255, 255));
       }
 
-      // 4) 左上角文字：帧内 ID、颜色、大小、间距比
+      // 4) 位姿有效时，把装甲板坐标轴投影到图像上
       std::ostringstream label;
       label << "id=" << i << (armor.is_red ? " RED" : " BLUE")
             << (armor.is_large ? " LARGE" : " SMALL")
             << " r=" << std::fixed << std::setprecision(2) << armor.gap_ratio;
+      if (i < pose_ok.size() && pose_ok[i]) {
+        std::vector<cv::Point2f> axes;
+        if (pnp_.projectAxes(poses[i], pnp_params_.axis_length_m, &axes) && axes.size() == 4) {
+          const cv::Point origin(cvRound(axes[0].x), cvRound(axes[0].y));
+          const cv::Point x_end(cvRound(axes[1].x), cvRound(axes[1].y));
+          const cv::Point y_end(cvRound(axes[2].x), cvRound(axes[2].y));
+          const cv::Point z_end(cvRound(axes[3].x), cvRound(axes[3].y));
+          cv::arrowedLine(image, origin, x_end, cv::Scalar(0, 0, 255), 2, cv::LINE_AA, 0, 0.2);
+          cv::arrowedLine(image, origin, y_end, cv::Scalar(0, 255, 0), 2, cv::LINE_AA, 0, 0.2);
+          cv::arrowedLine(image, origin, z_end, cv::Scalar(255, 0, 0), 2, cv::LINE_AA, 0, 0.2);
+          putText(image, "X", x_end + cv::Point(3, -3), 0.5, cv::Scalar(0, 0, 255));
+          putText(image, "Y", y_end + cv::Point(3, -3), 0.5, cv::Scalar(0, 255, 0));
+          putText(image, "Z", z_end + cv::Point(3, -3), 0.5, cv::Scalar(255, 0, 0));
+        }
+        label << "  z=" << std::fixed << std::setprecision(2) << poses[i].tvec[2]
+              << "m err=" << std::setprecision(1) << poses[i].reprojection_error_px << "px";
+      } else {
+        label << "  PnP failed";
+      }
+
       int text_y = armor.bbox.y - 8;
       if (text_y < 18) text_y = armor.bbox.y + armor.bbox.height + 20;
-      putText(image, label.str(), cv::Point(armor.bbox.x, text_y), 0.6, color);
+      putText(image, label.str(), cv::Point(armor.bbox.x, text_y), 0.55, color);
     }
 
-    // 5) 左上角状态：本帧检测数 + 图像时间戳
+    // 5) 左上角状态：本帧候选数、位姿数、时间戳
+    size_t pose_count = 0;
+    for (bool ok : pose_ok) pose_count += ok ? 1 : 0;
     std::ostringstream status;
-    status << "detections=" << candidates.size() << "  frame=" << header.frame_id
-           << "  stamp=" << std::fixed << std::setprecision(3) << header.stamp.toSec();
-    putText(image, status.str(), cv::Point(20, 30), 0.7, cv::Scalar(0, 255, 0));
+    status << "detections=" << candidates.size() << " poses=" << pose_count
+           << "  frame=" << header.frame_id << "  stamp=" << std::fixed << std::setprecision(3)
+           << header.stamp.toSec();
+    putText(image, status.str(), cv::Point(20, 30), 0.65, cv::Scalar(0, 255, 0));
 
-    // 6) 左下角：相机内参（证明 camera_info 已缓存，Phase 3 会真正用它）
+    // 6) 左下角：相机内参（证明 camera_info 已缓存并参与 PnP）
     sensor_msgs::CameraInfo info;
     bool has_info = false;
     {
@@ -258,16 +394,23 @@ class DetectorNode {
 
   image_transport::Subscriber image_sub_;
   ros::Subscriber camera_info_sub_;
+  ros::Publisher detection_pub_;
   ros::Publisher debug_pub_;
+  tf2_ros::TransformBroadcaster tf_broadcaster_;
 
   ArmorDetector detector_;
+  PnPSolver pnp_;
+  PnPParams pnp_params_;
 
   std::string image_topic_;
   std::string camera_info_topic_;
+  std::string detection_topic_;
   std::string debug_image_topic_;
+  std::string tf_child_prefix_ = "armor_";
   int queue_size_ = 2;
   double debug_publish_rate_ = 15.0;
   bool draw_camera_info_ = true;
+  bool publish_tf_ = true;
 
   std::mutex camera_info_mutex_;
   sensor_msgs::CameraInfo camera_info_;

@@ -8,7 +8,8 @@ ft_detector:
   image_topic: /hk_camera/image_raw
   camera_info_topic: /hk_camera/camera_info
 
-  # 调试图输出
+  # 输出
+  detection_topic: /ft/detection
   debug_image_topic: /ft/debug/image
   debug_publish_rate: 15.0   # Hz（按图像时间戳限频；0 表示每帧都发）
   draw_camera_info: true
@@ -60,6 +61,22 @@ ft_detector:
   # ---- 候选去重 ----
   nms_iou_threshold: 0.30
   nms_center_ratio: 0.35
+
+  # ===========================================================================
+  # PnP / TF（Phase 3）
+  # 采用“灯条四端点”定义：W 为两灯条中心距，L 为灯条长度，单位 mm。
+  # ===========================================================================
+  pnp:
+    large_width_mm: 235.0
+    small_width_mm: 120.0
+    large_bar_length_mm: 55.0
+    small_bar_length_mm: 55.0
+    axis_length_m: 0.03
+    max_reprojection_error_px: 8.0
+    min_distance_m: 0.2
+    max_distance_m: 50.0
+    publish_tf: true
+    tf_child_prefix: armor_
 
   # ---- 地面反光抑制 ----
   suppress_reflections: true
