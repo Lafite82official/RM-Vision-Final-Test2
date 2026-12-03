@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="use_sim_time" default="true"/>
+  <arg name="config" default="$(find ft_bringup)/config/tracker.yaml"/>
+  <param name="/use_sim_time" value="$(arg use_sim_time)"/>
+  <rosparam command="load" file="$(arg config)"/>
+  <node pkg="ft_tracker" type="ft_tracker_node" name="ft_tracker" output="screen"/>
+</launch>

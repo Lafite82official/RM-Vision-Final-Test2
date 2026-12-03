@@ -1,0 +1,28 @@
+# 单目标跟踪参数
+#
+# Alpha-Beta 滤波：位置增益 alpha、速度增益 beta。
+# alpha 越大越跟手但越抖；beta 越大速度收敛越快但更容易被检测抖动带偏。
+ft_tracker:
+  detection_topic: /ft/detection
+  track_topic: /ft/track
+  marker_topic: /ft/debug/marker
+
+  alpha: 0.5
+  beta: 0.1
+
+  # 数据关联门限：预测位置与检测位置的距离超过它就不认这个观测
+  association_gate_m: 0.5
+  # 连续丢失超过 0.5 s 删除轨迹，重新捕获
+  lost_timeout_s: 0.5
+  # 两帧间隔超过它认为丢帧/回放跳变，重置滤波器
+  max_dt_s: 0.5
+  # dt 太小时不更新速度，避免 r/dt 放大噪声
+  min_dt_for_velocity_s: 0.01
+  max_speed_mps: 10.0
+
+  # 提前量 T：position_predict = position + velocity * T
+  predict_time_s: 0.1
+
+  # RViz Marker
+  marker_scale_m: 0.08
+  marker_lifetime_s: 0.2
