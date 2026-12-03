@@ -81,7 +81,7 @@ AI 负责：
 4. **`std::vector<cv::Point2f>` 接 `cv::boxPoints`**：在当前 OpenCV 4.2 上运行时报 `matrix_wrap.cpp create` 断言；改为 `cv::Mat` 输出。这是一个真实的“AI 方案被代码验证否掉”的例子。
 5. **只靠提高 V 阈值过滤远处噪声**：会把 16 m 处的小灯条一起滤掉；改为降低 `min_contour_area` + 形态学 + 灯条长宽比/填充率组合过滤。
 6. **用“y 坐标超过图像 70% 就删”过滤地面反光**：会误删位置本就靠下的真实目标；改为“与上方候选水平对齐 + 宽度接近 + 竖直距离足够大”的成对规则。
-7. **先上 `armor.onnx` 再补传统视觉**：模型是 FP16，OpenCV 4.2 DNN 直接加载报 `Unsupported data type: FLOAT16`；基础盘优先，NN 放到后续工作记录。
+7. **先上 `armor.onnx` 再补传统视觉**：模型是 FP16，OpenCV 4.2 DNN 直接加载报 `Unsupported data type: FLOAT16`；转 FP32 后能 load 但 forward 在 Concat 形状推断失败；ONNX Runtime Python 可跑样例，但当前环境无 C++ 头文件/独立库。基础盘优先，NN 放到 `bonus/nn_attempt.md` 作为踩坑记录。
 
 ## 5. 自检
 

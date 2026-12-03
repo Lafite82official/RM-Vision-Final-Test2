@@ -21,6 +21,7 @@
 - [x] 性能瓶颈与改进推演
 - [ ] 时序反光验证（只有思路，未实现）
 - [ ] 轻量大小板分类器（只有思路）
+- [x] `armor.onnx` 推理尝试记录（未接主链路，见 [nn_attempt.md](nn_attempt.md)）
 
 详细分析见 [badcase_analysis.md](badcase_analysis.md)。
 

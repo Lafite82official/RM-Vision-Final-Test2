@@ -298,7 +298,7 @@ is_large = gap_ratio > large_gap_ratio   (默认 2.90)
 4. **灯条长度**：PnP 用 55 mm 灯条长度；不同批实物若不同，需要实测并改 YAML。
 5. **RViz fixed frame**：`demo.rviz` 默认 `hk_camera_ca`，换 bag 时改为 `camera_optical_frame`，或使用 `demo_camera.rviz`。
 6. **`ft_detection.confidence`**：传统几何方法没有概率输出，填 `1.0` 占位；不要把它当真实置信度。
-7. **ONNX 进阶**：`armor.onnx` 为 FP16，OpenCV 4.2 DNN 直接加载报 `Unsupported data type: FLOAT16`；本提交未接入 NN，作为后续工作记录。
+7. **ONNX 进阶**：`armor.onnx` 为 FP16，OpenCV 4.2 DNN 直接加载报 `Unsupported data type: FLOAT16`；转 FP32 后能 load 但 forward 在 Concat 形状推断失败。ONNX Runtime Python 可跑通样例，但当前环境没有 C++ 头文件/独立库，未接入主链路；尝试记录见 [bonus/nn_attempt.md](bonus/nn_attempt.md)。
 
 ---
 
