@@ -7,11 +7,16 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   image_transport
   cv_bridge
+  dynamic_reconfigure
 )
 find_package(OpenCV REQUIRED)
 
+generate_dynamic_reconfigure_options(
+  cfg/ArmorDetector.cfg
+)
+
 catkin_package(
-  CATKIN_DEPENDS roscpp sensor_msgs std_msgs image_transport cv_bridge
+  CATKIN_DEPENDS roscpp sensor_msgs std_msgs image_transport cv_bridge dynamic_reconfigure
 )
 
 include_directories(
@@ -22,6 +27,11 @@ include_directories(
 
 add_executable(ft_detector_node
   src/detector_node.cpp
+  src/armor_detector.cpp
+)
+add_dependencies(ft_detector_node
+  ${${PROJECT_NAME}_EXPORTED_TARGETS}
+  ${catkin_EXPORTED_TARGETS}
 )
 target_link_libraries(ft_detector_node
   ${catkin_LIBRARIES}

@@ -15,3 +15,54 @@ ft_detector:
 
   # 图像队列：积压旧帧没有意义，保持很小
   queue_size: 2
+
+  # ===========================================================================
+  # 传统视觉检测参数（Phase 2）
+  #
+  # 这些 key 与 cfg/ArmorDetector.cfg 一一对应：
+  #   - YAML 的值在启动时覆盖 cfg 的默认值；
+  #   - 运行中在 rqt_reconfigure 里拖动滑块，会实时改节点的 DetectorParams。
+  # ===========================================================================
+
+  # ---- 红色 HSV：H 跨 0°，用 [0,35] 和 [150,180] 两段 ----
+  red_h_low1: 0
+  red_h_high1: 35
+  red_h_low2: 150
+  red_h_high2: 180
+  red_s_min: 110
+  red_v_min: 100
+
+  # ---- 蓝色 HSV ----
+  blue_h_low: 88
+  blue_h_high: 132
+  blue_s_min: 110
+  blue_v_min: 120
+
+  # ---- 单根灯条筛选 ----
+  # 远距离灯条可能只有 3x26 像素，min_contour_area 不能设太大
+  min_contour_area: 25
+  min_aspect: 1.8
+  max_aspect: 12.0
+  min_fill: 0.30
+  max_angle_deg: 35.0
+
+  # ---- 两根灯条配对 ----
+  max_height_diff_ratio: 0.35
+  max_angle_diff_deg: 12.0
+  max_y_offset_ratio: 0.50
+  min_gap_ratio: 1.60
+  max_gap_ratio: 6.50
+  # 大板 235mm / 灯条 55mm ≈ 4.3；小板 120/55 ≈ 2.2。
+  # 取 2.9 作为分界，斜看的大板仍能落在 3.0 附近。
+  large_gap_ratio: 2.90
+  min_vertical_overlap_ratio: 0.50
+
+  # ---- 候选去重 ----
+  nms_iou_threshold: 0.30
+  nms_center_ratio: 0.35
+
+  # ---- 地面反光抑制 ----
+  suppress_reflections: true
+  reflection_x_tolerance: 0.35
+  reflection_width_ratio: 0.50
+  reflection_min_y_gap_ratio: 1.20
